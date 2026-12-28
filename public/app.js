@@ -1,0 +1,23 @@
+const $=x=>document.getElementById(x);let mode="login",selected=[];
+function esc(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function api(url,opt={}){let r=await fetch(url,{...opt,headers:opt.body instanceof FormData?opt.headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"حدث خطأ");return d}
+function authView(){$("auth").classList.remove("hidden");$("app").classList.add("hidden")}
+function appView(email){$("auth").classList.add("hidden");$("app").classList.remove("hidden");$("who").textContent=email;historyLoad()}
+function setMode(m){mode=m;$("lt").classList.toggle("active",m==="login");$("rt").classList.toggle("active",m==="register");$("at").textContent=m==="login"?"مرحباً بعودتك":"أنشئ حساب ALI AI";$("ab").textContent=m==="login"?"دخول إلى ALI AI":"إنشاء الحساب";$("ae").textContent=""}
+$("lt").onclick=()=>setMode("login");$("rt").onclick=()=>setMode("register");
+$("af").onsubmit=async e=>{e.preventDefault();try{let d=await api("/api/"+mode,{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});appView(d.email)}catch(x){$("ae").textContent=x.message}};
+$("out").onclick=async()=>{await api("/api/logout",{method:"POST"});authView()};
+function addBubble(role,text){let b=document.createElement("div");b.className="bubble "+role;let r=document.createElement("div");r.className="role";r.textContent=role==="user"?"أنت":"ALI AI";let c=document.createElement("div");c.textContent=text;b.append(r,c);$("chat").append(b);$("chat").scrollTop=$("chat").scrollHeight}
+async function historyLoad(){try{let rows=await api("/api/history");$("chat").innerHTML="";if(!rows.length){$("chat").innerHTML='<div class="welcome"><div class="orb">✦</div><h1>أهلاً بك في <b>ALI AI</b></h1><p>اسأل، برمج، أنشئ موقعاً، أو حلّل صورك.</p></div>';return}rows.forEach(x=>addBubble(x.role==="user"?"user":"assistant",x.content))}catch{}}
+$("fresh").onclick=()=>$("chat").innerHTML='<div class="welcome"><div class="orb">✦</div><h1>محادثة جديدة</h1><p>ابدأ سؤالك.</p></div>';
+$("add").onclick=()=>$("files").click();
+$("files").onchange=()=>{selected=[...$("files").files];$("picked").innerHTML=selected.map(f=>'<span class="chip">'+esc(f.name)+'</span>').join("")};
+async function videoFrames(file){return new Promise(resolve=>{let v=document.createElement("video"),url=URL.createObjectURL(file),out=[];v.preload="metadata";v.muted=true;v.onloadedmetadata=async()=>{let c=document.createElement("canvas"),ctx=c.getContext("2d"),dur=v.duration||0; c.width=480;c.height=270;for(let t of [0,dur*.33,dur*.66,dur*.95]){try{v.currentTime=Math.min(t,Math.max(0,dur-.1));await new Promise(r=>v.onseeked=r);ctx.drawImage(v,0,0,c.width,c.height);out.push(c.toDataURL("image/jpeg",.65))}catch{}}URL.revokeObjectURL(url);resolve(out)};v.onerror=()=>resolve([]);v.src=url})}
+$("cf").onsubmit=async e=>{e.preventDefault();let msg=$("msg").value.trim();if(!msg&&!selected.length)return;let files=selected.slice();selected=[];$("files").value="";$("picked").innerHTML="";addBubble("user",msg+(files.length?"\\n📎 "+files.map(f=>f.name).join(", "):""));$("msg").value="";let wait=document.createElement("div");wait.className="bubble assistant";wait.textContent="ALI AI يفكر...";$("chat").append(wait);
+try{let fd=new FormData();files.forEach(f=>fd.append("files",f));let uploaded=files.length?await fetch("/api/upload",{method:"POST",body:fd}).then(r=>r.json()):{files:[]};if(uploaded.error)throw Error(uploaded.error);
+let imageData=[];for(let f of files.filter(f=>f.type.startsWith("image/"))){imageData.push({name:f.name,type:f.type,dataUrl:await new Promise(res=>{let rd=new FileReader();rd.onload=()=>res(rd.result);rd.readAsDataURL(f)})})}
+let vf=[];for(let f of files.filter(f=>f.type.startsWith("video/"))){vf.push(...await videoFrames(f))}
+let d=await api("/api/chat",{method:"POST",body:JSON.stringify({message:msg,files:(uploaded.files||[]).map(x=>({name:x.name,type:x.type})).concat(imageData),videoFrames:vf})});wait.remove();addBubble("assistant",d.answer)
+}catch(x){wait.remove();addBubble("assistant","⚠️ "+x.message)}};
+document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{$("msg").value=b.dataset.p;$("msg").focus()});
+(async()=>{try{let d=await api("/api/status");d.loggedIn?appView(d.email):authView()}catch{authView()}})();if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
